@@ -8,7 +8,7 @@ compatibility_flags = ["nodejs_compat"]
 
 # ws目录：留空表示不限制路径，客户端填任意链接（如 wss://域名）都能连上
 # 如需固定路径，可填 "ws"（对应 wss://域名/ws）
-WS_PATH = "\"\""
+WS_PATH = ""
 
 # 转发，0为开启转发，1为纯P2P（只转发控制面，不转发 Data 包）
 EASYTIER_DISABLE_RELAY = "0"
@@ -23,7 +23,7 @@ EASYTIER_DISABLE_RELAY = "0"
 EASYTIER_DEBUG = "0"
 
 # Workers地域，参考README.md
-LOCATION_HINT = "wnam"
+LOCATION_HINT = "apac"
 
 # 私有模式：填入与客户端相同的网络名称。留空则允许任何人连接
 EASYTIER_NETWORK_NAME = "dustin"
