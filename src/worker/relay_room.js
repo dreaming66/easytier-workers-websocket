@@ -526,8 +526,18 @@ export class RelayRoom {
       // 只暴露密钥摘要前缀，不把完整摘要交给调用方
       const group = `${networkName || 'anonymous'}#${digest.slice(0, 8) || 'unknown'}`;
 
+      const peerInfos = this.pm._getPeerInfosMap(groupKey, false);
+      const pinfo = peerInfos ? peerInfos.get(ws.peerId) : null;
+      const ipInt = pinfo && pinfo.ipv4Addr ? (pinfo.ipv4Addr.addr >>> 0) : 0;
+      const ipv4 = ipInt
+        ? `${(ipInt >>> 24) & 255}.${(ipInt >>> 16) & 255}.${(ipInt >>> 8) & 255}.${ipInt & 255}`
+        : null;
+
       peers.push({
         peerId: String(ws.peerId),
+        hostname: pinfo && pinfo.hostname ? pinfo.hostname : null,
+        ipv4,
+        infoVersion: pinfo ? (pinfo.version || 0) : 0,
         group,
         networkName,
         connectedAt: st.connectedAt,
