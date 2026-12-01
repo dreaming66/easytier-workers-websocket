@@ -193,7 +193,7 @@ export class PeerManager {
     }
 
     // 收到 ack：清除在途标记；若期间又有变更，立即补发一次
-    const ws = this.getPeerWs(groupKey, peerId);
+    const ws = this.getPeerWs(peerId, groupKey);
     if (ws) {
       const st = this._routeSyncState(ws);
       st.inFlight = false;

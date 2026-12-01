@@ -85,8 +85,18 @@ function handleHandshake(ws, header, payload, ctx) {
     }
   }
 
-  const isPublicServer = !config.networkName;
-  const serverNetworkName = config.networkName || config.publicServerNetworkName;
+  // 私有网络校验（网络名 + 密钥摘要）已在上方完成；对外握手身份按 EASYTIER_HANDSHAKE_MODE 决定。
+  // 默认 "foreign" 模式下以 public_server 对外声明，客户端才会把中继归入 foreign_network_client，
+  // 从而以明文与服务端交换 OSPF 路由/PeerCenter 控制面（客户端之间的业务数据仍端到端加密）。
+  // 若以同名网络且 isPublicServer=false 回包，客户端会把发给服务端的控制面 RPC 也加密，导致服务端无法解码路由与 DHCP IP。
+  const useSameMode = config.handshakeMode === 'same' || config.handshakeMode === 'same_network';
+  const isPublicServer = !useSameMode;
+  let serverNetworkName = useSameMode
+    ? (config.networkName || config.publicServerNetworkName)
+    : config.publicServerNetworkName;
+  if (!useSameMode && serverNetworkName === clientNetworkName) {
+    serverNetworkName = `${serverNetworkName}_relay`;
+  }
   const digestHex = toHex(req.networkSecretDigrest || new Uint8Array(0));
 
   ws.domainName = clientNetworkName;
@@ -110,13 +120,8 @@ function handleHandshake(ws, header, payload, ctx) {
   const respBuffer = types.HandshakeRequest.encode(respPayload).finish();
   sendWithStats(ws, wrapPacket(createHeader, MY_PEER_ID, req.myPeerId, PacketType.HandShake, respBuffer, ws));
 
-  pm.updatePeerInfo(ws.groupKey, req.myPeerId, {
-    peerId: req.myPeerId,
-    version: 1,
-    lastUpdate: { seconds: Math.floor(Date.now() / 1000), nanos: 0 },
-    instId: { part1: 0, part2: 0, part3: 0, part4: 0 },
-    networkLength: Number(config.networkLength || 24),
-  });
+  // 不在握手阶段写入伪造的 version=1 占位 peerInfo：
+  // 客户端真实 RoutePeerInfo 初始版本即为 1，若先下发空占位会导致客户端按 version > old.version 丢弃真实主机名与 IP。
   pm.setPublicServerFlag(isPublicServer);
 
   if (!ws.serverSessionId) ws.serverSessionId = randomU64String();

@@ -279,6 +279,7 @@ function handleSyncRouteInfo(ws, fromPeerId, reqRpcPacket, syncReq, ctx) {
   const bitmapChanged = pm.recordConnBitmap(groupKey, fromPeerId, syncReq.connBitmap);
 
   let hasNewPeers = false;
+  let hasPeerInfoChanged = false;
   let hasSubPeers = false;
 
   const items = (syncReq.peerInfos && Array.isArray(syncReq.peerInfos.items))
@@ -299,9 +300,25 @@ function handleSyncRouteInfo(ws, fromPeerId, reqRpcPacket, syncReq, ctx) {
     }
 
     const infos = pm._getPeerInfosMap(groupKey, false);
-    if (!infos || !infos.has(info.peerId)) hasNewPeers = true;
+    const prev = infos ? infos.get(info.peerId) : null;
+    const isNew = !prev;
+    const prevVer = prev ? Number(prev.version || 0) : 0;
+    const nextVer = Number(info.version || 0);
+    const prevIp = prev && prev.ipv4Addr ? prev.ipv4Addr.addr : null;
+    const nextIp = info.ipv4Addr ? info.ipv4Addr.addr : null;
+    const prevHost = prev ? (prev.hostname || '') : '';
+    const nextHost = info.hostname || '';
+    const changed = isNew || nextVer > prevVer || prevIp !== nextIp || prevHost !== nextHost;
 
-    pm.updatePeerInfo(groupKey, info.peerId, info);
+    if (isNew) hasNewPeers = true;
+    if (changed) hasPeerInfoChanged = true;
+
+    if (isNew || nextVer >= prevVer) {
+      pm.updatePeerInfo(groupKey, info.peerId, info);
+      if (info.peerId === fromPeerId && changed && typeof ctx.onPeerInfoUpdated === 'function') {
+        ctx.onPeerInfoUpdated(ws, info);
+      }
+    }
 
     if (!directPeerSet.has(info.peerId)) hasSubPeers = true;
   }
@@ -338,7 +355,7 @@ function handleSyncRouteInfo(ws, fromPeerId, reqRpcPacket, syncReq, ctx) {
     if (config.debug) console.warn(`[rpc] push route update to ${fromPeerId} failed: ${e.message}`);
   }
 
-  if (hasNewPeers || hasSubPeers || bitmapChanged) {
+  if (hasNewPeers || hasPeerInfoChanged || hasSubPeers || bitmapChanged) {
     try {
       pm.broadcastRouteUpdate(types, groupKey, fromPeerId, { forceFull: true });
     } catch (e) {

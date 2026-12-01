@@ -29,6 +29,19 @@ function toUint8Array(message) {
   return null;
 }
 
+function toBase64(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function fromBase64(str) {
+  const bin = atob(str);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
 export class RelayRoom {
   constructor(state, env) {
     this.state = state;
@@ -45,6 +58,7 @@ export class RelayRoom {
       types: this.types,
       pm: this.pm,
       globalState: this.globalState,
+      onPeerInfoUpdated: (ws, info) => this._persistPeerInfo(ws, info),
     };
 
     // 休眠恢复后 socket 上挂载的属性会丢失，统一在 _ensureSocket 中按附件重建
@@ -378,8 +392,37 @@ export class RelayRoom {
       lastCompletedAt: (rs && rs.lastCompletedAt) || 0,
     };
 
-    if (ws.peerId) this.pm.addPeer(ws.peerId, ws);
+    ws.peerInfoB64 = typeof meta.peerInfoB64 === 'string' ? meta.peerInfoB64 : null;
+
+    if (ws.peerId) {
+      this.pm.addPeer(ws.peerId, ws);
+      if (ws.groupKey && ws.peerInfoB64) {
+        try {
+          const restored = this.types.RoutePeerInfo.decode(fromBase64(ws.peerInfoB64));
+          if (restored && restored.peerId) {
+            this.pm.updatePeerInfo(ws.groupKey, restored.peerId, restored);
+          }
+        } catch (_) {
+          ws.peerInfoB64 = null;
+        }
+      }
+    }
     return ws;
+  }
+
+  _persistPeerInfo(ws, info) {
+    if (!ws || !info || !this.types || !this.types.RoutePeerInfo) return;
+    try {
+      const encoded = this.types.RoutePeerInfo.encode(info).finish();
+      const b64 = toBase64(encoded);
+      // Cloudflare WebSocket attachment 总上限 2048 字节，限制单条 peerInfo 不超 1024 字节
+      if (b64.length <= 1024) {
+        ws.peerInfoB64 = b64;
+        this._updateAttachment(ws);
+      }
+    } catch (e) {
+      if (this.config.debug) console.warn('[ws] persistPeerInfo failed:', e.message);
+    }
   }
 
   _updateAttachment(ws) {
@@ -393,6 +436,7 @@ export class RelayRoom {
         lastPongAt: ws.lastPongReceived || Date.now(),
         firstSeenAt: ws.firstSeenAt || Date.now(),
         rttMs: ws.rttMs || 0,
+        peerInfoB64: ws.peerInfoB64 || undefined,
         // 路由同步状态：随附件持久化，休眠唤醒后据此补发/重试
         routeSync: ws.routeSync
           ? {
